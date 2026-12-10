@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Dapur Mama – POS</title>
+<meta name="claude:search" content="Prototipe aplikasi kasir (POS) dan manajemen restoran bernama Dapur Mama. Ganti peran antara pelanggan, kasir, dan pemilik; pesan menu, bayar QRIS atau tunai, pantau stok bahan dan laporan keuangan. Tampilan hangat oranye terakota, mode desktop dan HP.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>body{background:#f3efe9;font-family:system-ui,sans-serif}@media print{body *{visibility:hidden}#struk,#struk *{visibility:visible}#struk{position:fixed;left:0;top:0;width:100%}}</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useMemo}=React;
+const rp=n=>'Rp '+Math.round(n).toLocaleString('id-ID');
+const MENU=[
+{id:'geprek',n:'Ayam Geprek Sambal Bawang',p:18000,e:'🍗',c:'from-orange-200 to-red-200'},
+{id:'padeh',n:'Mie Padeh Level 1-3',p:15000,e:'🍜',c:'from-amber-200 to-orange-300'},
+{id:'jeruk',n:'Jus Jeruk Segar',p:10000,e:'🍊',c:'from-yellow-100 to-orange-200'},
+{id:'boba',n:'Bubble Drink Brown Sugar',p:12000,e:'🧋',c:'from-stone-300 to-amber-300'},
+{id:'banana',n:'Banana Stick Crispy',p:10000,e:'🍌',c:'from-yellow-200 to-amber-300'}];
+const BOM={geprek:{ayam:1,beras:200,kotak:1},padeh:{mie:1,kotak:1},jeruk:{jeruk:3,cup14:1},boba:{boba:1,cup16:1},banana:{pisang:2,kotak:1}};
+const STOCK0=[['ayam','Ayam Potong','potong',50],['beras','Beras','gram',20000],['mie','Mie Telur','porsi',40],['jeruk','Buah Jeruk','buah',60],['cup14','Cup 14oz','pcs',100],['cup16','Cup 16oz','pcs',100],['boba','Bubuk Minuman & Boba','porsi',30],['pisang','Pisang Kepok','buah',40],['kotak','Kotak Kemasan','pcs',80]].map(([id,n,u,q])=>({id,n,u,q}));
+const DAY=864e5, mid=()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()};
+const mkSeed=()=>{const o=[];let k=1;const pat=[[['geprek',2],['jeruk',1]],[['padeh',1],['boba',2]],[['banana',3]],[['geprek',1],['padeh',1],['jeruk',2]]];
+for(let d=5;d>=1;d--)for(let j=0;j<3;j++){const items=pat[(d+j)%4].map(([id,q])=>({id,q}));
+o.push({id:'s'+k,no:'DM-'+String(k).padStart(3,'0'),items,total:items.reduce((s,i)=>s+i.q*MENU.find(m=>m.id===i.id).p,0),method:j%2?'qris':'cash',status:'done',created:Date.now()-d*DAY+j*3600e3,deducted:true});k++}
+return o};
+const EXP0=[{id:'e1',name:'Listrik',amt:350000,t:Date.now()-3*DAY},{id:'e2',name:'Ayam Potong',amt:420000,t:Date.now()-2*DAY},{id:'e3',name:'Gas',amt:120000,t:Date.now()-1*DAY}];
+function useLS(k,init){const [v,s]=useState(()=>{try{const r=localStorage.getItem(k);if(r)return JSON.parse(r)}catch(e){}return init});
+useEffect(()=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},[v]);return [v,s]}
+const Btn=({c='',...p})=><button {...p} className={'rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-40 '+c}/>;
+const OR='bg-orange-600 text-white hover:bg-orange-700';
+
+function App(){
+const [role,setRole]=useState('pelanggan');
+const [dev,setDev]=useState('desktop');
+const [authed,setAuthed]=useState(false);
+const [bom,setBom]=useLS('dm_bom',BOM);
+const [open,setOpen]=useLS('dm_open',true);
+const [stock,setStock]=useLS('dm_stock',STOCK0);
+const [orders,setOrders]=useLS('dm_orders',mkSeed());
+const [exps,setExps]=useLS('dm_exps',EXP0);
+const [page,setPage]=useState('order');
+const [cart,setCart]=useState({});
+const [sheet,setSheet]=useState(false);
+const [my,setMy]=useState(null);
+const [now,setNow]=useState(Date.now());
+useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[]);
+const m=dev==='mobile';
+const nav=[['order','Order','🛒'],['pesanan','Pesanan','📋'],['stok','Stok','📦'],['laporan','Laporan','📊']].filter(([k])=>role==='pelanggan'?k==='order':role==='pelayan'?k!=='laporan':true);
+useEffect(()=>{if(!nav.find(n=>n[0]===page))setPage('order')},[role]);
+const cartItems=Object.entries(cart).map(([id,q])=>({id,q}));
+const cartTotal=cartItems.reduce((s,i)=>s+i.q*MENU.find(x=>x.id===i.id).p,0);
+const cartQty=cartItems.reduce((s,i)=>s+i.q,0);
+const add=(id,d=1)=>setCart(c=>{const q=(c[id]||0)+d;const n={...c};if(q<=0)delete n[id];else n[id]=q;return n});
+const paid=o=>o.status!=='unpaid';
+const nextNo=os=>'DM-'+String(os.filter(o=>o.no).length+1).padStart(3,'0');
+const deduct=items=>setStock(st=>st.map(s=>{let q=s.q;items.forEach(i=>{const u=(bom[i.id]||{})[s.id];if(u)q-=u*i.q});return {...s,q:Math.max(0,q)}}));
+const create=method=>{const id='o'+Date.now();const o={id,no:null,items:cartItems,total:cartTotal,method,status:'unpaid',created:Date.now(),expires:Date.now()+(method==='qris'?20:30)*60000,code:'BK-'+Math.floor(1000+Math.random()*9000)};
+setOrders(os=>[...os,o]);setMy(id);setCart({});setSheet(false)};
+const confirm=id=>{const o=orders.find(x=>x.id===id);if(!o||o.status!=='unpaid')return;
+setOrders(os=>{const no=nextNo(os);return os.map(x=>x.id===id?{...x,status:'process',no,paidAt:Date.now(),deducted:open}:x)});
+if(open)deduct(o.items)};
+const finish=id=>setOrders(os=>os.map(x=>x.id===id?{...x,status:'done'}:x));
+const ctx={bom,setBom,role,m,open,stock,setStock,orders,exps,setExps,cart,add,cartItems,cartTotal,cartQty,create,confirm,finish,my,setMy,now,sheet,setSheet,paid};
+
+if(!authed)return <Login onLogin={r=>{setRole(r);setPage('order');setAuthed(true)}}/>;
+const roles=[['pelanggan','Pelanggan'],['pelayan','Pelayan/Kasir'],['owner','Pemilik']];
+return <div className="min-h-screen">
+<div className="sticky top-0 z-30 bg-white border-b border-stone-200 px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+<b className="text-orange-700 text-base">🍳 Dapur Mama</b>
+<div className="flex bg-stone-100 rounded-xl p-0.5">{roles.map(([k,l])=><button key={k} onClick={()=>setRole(k)} className={'px-3 py-1.5 rounded-lg font-medium '+(role===k?'bg-orange-600 text-white':'text-stone-600')}>{l}</button>)}</div>
+<div className="flex bg-stone-100 rounded-xl p-0.5">{[['desktop','🖥 Desktop'],['mobile','📱 HP']].map(([k,l])=><button key={k} onClick={()=>setDev(k)} className={'px-3 py-1.5 rounded-lg font-medium '+(dev===k?'bg-stone-800 text-white':'text-stone-600')}>{l}</button>)}</div>
+<button disabled={role!=='owner'} onClick={()=>setOpen(!open)} title={role!=='owner'?'Hanya pemilik':''} className={'ml-auto px-3 py-1.5 rounded-xl font-semibold '+(open?'bg-green-100 text-green-700':'bg-red-100 text-red-700')+(role!=='owner'?' opacity-70':'')}>{open?'● Toko Buka':'● Toko Tutup'}</button>
+<button onClick={()=>setAuthed(false)} className="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-700 font-medium">Keluar</button>
+</div>
+<div className="flex justify-center p-3">
+<div style={{width:m?390:'100%',maxWidth:m?390:1200,height:m?'calc(100vh - 90px)':'auto',minHeight:'calc(100vh - 90px)'}} className={'bg-stone-50 border border-stone-200 flex '+(m?'flex-col rounded-[28px] overflow-hidden shadow-xl relative':'rounded-2xl overflow-hidden')}>
+{!m&&<aside className="w-52 bg-white border-r border-stone-200 p-3 space-y-1 shrink-0">{nav.map(([k,l,i])=><button key={k} onClick={()=>setPage(k)} className={'w-full text-left px-3 py-2.5 rounded-xl font-medium '+(page===k?'bg-orange-100 text-orange-700':'text-stone-600 hover:bg-stone-100')}>{i} {l}</button>)}</aside>}
+<main className={'flex-1 min-w-0 '+(m?'overflow-y-auto':'')}>
+{page==='order'&&<Order {...ctx}/>}{page==='pesanan'&&<Pesanan {...ctx}/>}{page==='stok'&&<Stok {...ctx}/>}{page==='laporan'&&<Laporan {...ctx}/>}
+</main>
+{m&&<nav className="flex bg-white border-t border-stone-200 shrink-0">{nav.map(([k,l,i])=><button key={k} onClick={()=>setPage(k)} className={'flex-1 py-2 text-xs '+(page===k?'text-orange-700 font-bold':'text-stone-500')}><div className="text-lg">{i}</div>{l}</button>)}</nav>}
+</div></div></div>}
+
+function Order(p){
+const o=p.orders.find(x=>x.id===p.my);
+if(o)return <OrderScreen {...p} o={o}/>;
+const cartUI=<CartPanel {...p}/>;
+return <div className={p.m?'p-3 pb-24':'flex gap-4 p-5'}>
+<div className="flex-1"><h2 className="text-xl font-bold mb-3">Menu</h2>
+<div className={'grid gap-3 '+(p.m?'grid-cols-2':'grid-cols-3')}>{MENU.map(x=><button key={x.id} onClick={()=>p.add(x.id)} className="bg-white rounded-2xl border border-stone-200 overflow-hidden text-left hover:shadow-md transition">
+<div className={'h-24 flex items-center justify-center text-5xl bg-gradient-to-br '+x.c}>{x.e}</div>
+<div className="p-3"><div className="font-semibold text-sm leading-tight min-h-[2.5rem]">{x.n}</div><div className="flex justify-between items-center mt-2"><span className="text-orange-700 font-bold text-sm">{rp(x.p)}</span><span className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center">+</span></div></div></button>)}</div></div>
+{!p.m&&<div className="w-72 shrink-0"><div className="sticky top-16 bg-white rounded-2xl border border-stone-200 p-4">{cartUI}</div></div>}
+{p.m&&p.cartQty>0&&<button onClick={()=>p.setSheet(true)} className="fixed bottom-20 z-20 left-1/2 -translate-x-1/2 w-[350px] bg-orange-600 text-white rounded-2xl px-4 py-3 flex justify-between font-semibold shadow-lg"><span>🛒 {p.cartQty} item</span><span>{rp(p.cartTotal)}</span></button>}
+{p.m&&p.sheet&&<div className="fixed inset-0 z-40 bg-black/40 flex items-end justify-center" onClick={()=>p.setSheet(false)}><div className="bg-white w-[390px] rounded-t-3xl p-4 max-h-[80vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>{cartUI}</div></div>}
+</div>}
+
+function CartPanel(p){
+const [pay,setPay]=useState(false);
+if(!p.cartQty)return <div className="text-center text-stone-400 py-8">Keranjang kosong<br/>Pilih menu untuk mulai</div>;
+return <div><h3 className="font-bold mb-2">Keranjang</h3>
+{p.cartItems.map(i=>{const x=MENU.find(m=>m.id===i.id);return <div key={i.id} className="flex items-center gap-2 py-2 border-b border-stone-100 text-sm">
+<span className="text-xl">{x.e}</span><div className="flex-1"><div className="font-medium leading-tight">{x.n}</div><div className="text-stone-500">{rp(x.p)}</div></div>
+<button onClick={()=>p.add(i.id,-1)} className="w-6 h-6 rounded-full bg-stone-100">−</button><b>{i.q}</b><button onClick={()=>p.add(i.id,1)} className="w-6 h-6 rounded-full bg-stone-100">+</button>
+<button onClick={()=>p.add(i.id,-i.q)} className="text-red-500">🗑</button></div>})}
+<div className="flex justify-between font-bold my-3"><span>Total</span><span className="text-orange-700">{rp(p.cartTotal)}</span></div>
+{!pay?<Btn c={OR+' w-full'} onClick={()=>setPay(true)}>Lanjutkan Pemesanan</Btn>:<div className="space-y-2">
+<div className="text-sm font-semibold">Pilih metode pembayaran</div>
+<Btn c="w-full bg-stone-900 text-white" onClick={()=>p.create('qris')}>📱 Bayar pakai QRIS</Btn>
+<Btn c="w-full bg-orange-100 text-orange-800" onClick={()=>p.create('cash')}>💵 Bayar Tunai ke Kasir</Btn></div>}
+</div>}
+
+function Timer({t,now}){const s=Math.max(0,Math.floor((t-now)/1000));return <span className={s?'font-mono':'text-red-600 font-semibold'}>{s?String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'):'Kedaluwarsa'}</span>}
+
+function QR(){const c=[];for(let i=0;i<169;i++){const r=Math.floor(i/13),k=i%13;const f=(r<4&&(k<4||k>8))||(r>8&&k<4);c.push(<div key={i} style={{background:f||(i*7+r*3)%5<2?'#1c1917':'#fff'}}/>)}
+return <div className="grid grid-cols-13 gap-0 w-40 h-40 border-8 border-white shadow mx-auto" style={{gridTemplateColumns:'repeat(13,1fr)'}}>{c}</div>}
+
+function OrderScreen({o,...p}){
+const exp=o.status==='unpaid'&&o.expires<p.now;
+return <div className="p-5 max-w-md mx-auto text-center">
+<div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3">
+{o.status==='unpaid'?<>
+<div className="text-sm text-stone-500">{o.method==='qris'?'Scan QRIS untuk membayar':'Tunai – segera menuju kasir'}</div>
+{o.method==='qris'?<QR/>:<div className="bg-orange-50 rounded-xl p-3">Kode booking<div className="text-3xl font-bold text-orange-700">{o.code}</div></div>}
+<div className="text-2xl font-bold">{rp(o.total)}</div>
+<div className="text-sm">Sisa waktu: <Timer t={o.expires} now={p.now}/></div>
+<div className="bg-amber-50 text-amber-800 rounded-lg p-2 text-sm">{o.method==='qris'?'Menunggu pembayaran':'Menunggu Konfirmasi Pembayaran Kasir'}</div>
+{o.method==='qris'&&<Btn c="w-full bg-green-600 text-white" disabled={exp} onClick={()=>p.confirm(o.id)}>Simulasi: Pembayaran QRIS Berhasil</Btn>}
+{p.role!=='pelanggan'&&o.method==='cash'&&<Btn c={OR+' w-full'} disabled={exp} onClick={()=>p.confirm(o.id)}>Konfirmasi Pembayaran (Kasir)</Btn>}
+</>:<>
+<div className="text-5xl">{o.status==='done'?'🎉':'✅'}</div>
+<div className="text-sm text-stone-500">Nomor Pesanan</div><div className="text-4xl font-bold text-orange-700">#{o.no}</div>
+<div className="bg-green-50 text-green-700 rounded-lg p-2 text-sm">{o.status==='done'?'Pesanan selesai. Selamat menikmati!':'Pembayaran Dikonfirmasi, Silakan Menunggu Pesanan Anda'}</div></>}
+<div className="text-left text-sm border-t pt-2">{o.items.map(i=><div key={i.id} className="flex justify-between"><span>{i.q}× {MENU.find(m=>m.id===i.id).n}</span></div>)}</div>
+<Btn c="w-full bg-stone-100" onClick={()=>p.setMy(null)}>{o.status==='unpaid'?'Kembali ke menu':'Pesan lagi'}</Btn>
+</div></div>}
+
+function Login({onLogin}){
+const [r,setR]=useState(null);const [pw,setPw]=useState('');const [err,setErr]=useState('');
+const PW={pelayan:'kasir123',owner:'owner123'};
+const go=()=>{if(pw===PW[r])onLogin(r);else setErr('Kata sandi salah')};
+return <div className="min-h-screen flex items-center justify-center p-4"><div className="bg-white rounded-3xl shadow-xl border w-full max-w-sm p-6 text-center space-y-3">
+<div className="text-5xl">🍳</div><h1 className="text-2xl font-bold text-orange-700">Dapur Mama</h1>
+{!r?<><p className="text-sm text-stone-500">Selamat datang! Masuk sebagai:</p>
+<Btn c={OR+' w-full'} onClick={()=>onLogin('pelanggan')}>🙋 Pelanggan (tanpa sandi)</Btn>
+<Btn c="w-full bg-orange-100 text-orange-800" onClick={()=>setR('pelayan')}>🧑‍🍳 Pelayan / Kasir</Btn>
+<Btn c="w-full bg-stone-800 text-white" onClick={()=>setR('owner')}>👑 Pemilik Restoran</Btn></>
+:<><p className="text-sm font-semibold">{r==='owner'?'Pemilik Restoran':'Pelayan / Kasir'}</p>
+<input type="password" autoFocus placeholder="Kata sandi" value={pw} onChange={e=>{setPw(e.target.value);setErr('')}} onKeyDown={e=>e.key==='Enter'&&go()} className="w-full border rounded-xl p-2.5 text-center"/>
+{err&&<div className="text-red-600 text-sm">{err}</div>}
+<Btn c={OR+' w-full'} onClick={go}>Masuk</Btn><Btn c="w-full bg-stone-100" onClick={()=>{setR(null);setPw('');setErr('')}}>Kembali</Btn>
+<div className="text-xs text-stone-400">Demo: kasir123 (pelayan) · owner123 (pemilik)</div></>}
+</div></div>}
+
+function Detail({o,tab,p,onClose}){
+const pd=o.status!=='unpaid';
+return <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}><div className="bg-white rounded-2xl w-full max-w-sm p-4" onClick={e=>e.stopPropagation()}>
+<div id="struk" className="text-sm"><div className="text-center font-bold text-base">🍳 Dapur Mama</div>
+<div className="text-center text-stone-500 text-xs mb-2">{o.no?'Pesanan #'+o.no:'Booking '+o.code}<br/>{new Date(o.created).toLocaleString('id-ID')}</div>
+<div className="border-y border-dashed py-2 space-y-1">{o.items.map(i=>{const x=MENU.find(m=>m.id===i.id);return <div key={i.id} className="flex justify-between gap-2"><span>{i.q}× {x.n}<br/><span className="text-xs text-stone-400">@ {rp(x.p)}</span></span><span>{rp(i.q*x.p)}</span></div>})}</div>
+<div className="flex justify-between font-bold mt-2"><span>Total</span><span>{rp(o.total)}</span></div>
+<div className="text-xs text-stone-500 mt-1">Metode: {o.method==='qris'?'QRIS':'Tunai'} · {pd?'Lunas':'Belum dibayar'}</div>
+<div className="text-center text-xs mt-3">Terima kasih 🙏</div></div>
+<div className="mt-4 space-y-2">
+{tab==='belum'&&<div className="flex items-center justify-between"><span className="text-sm">Sisa waktu: <Timer t={o.expires} now={p.now}/></span><Btn c={OR} disabled={o.expires<p.now} onClick={()=>{p.confirm(o.id);onClose()}}>Konfirmasi Pembayaran</Btn></div>}
+{pd&&<Btn c="w-full bg-stone-800 text-white" onClick={()=>{try{window.print()}catch(e){}}}>🖨 Print Pembelian</Btn>}
+{tab==='proses'&&<Btn c="w-full bg-green-600 text-white" onClick={()=>{p.finish(o.id);onClose()}}>Selesai</Btn>}
+<Btn c="w-full bg-stone-100" onClick={onClose}>Tutup</Btn>
+{pd&&<div className="text-[11px] text-stone-400 text-center">Di pratinjau ini tombol cetak langsung tidak aktif; gunakan Export → PDF pada halaman artifact (hanya struk yang tercetak).</div>}
+</div></div></div>}
+
+function Pesanan(p){
+const [tab,setTab]=useState('proses');const [sel,setSel]=useState(null);
+const own=p.role==='owner';
+const todayTotal=p.orders.filter(o=>o.status!=='unpaid'&&o.created>p.now-DAY).reduce((s,o)=>s+o.total,0);
+const list=p.orders.filter(o=>tab==='proses'?o.status==='process':tab==='belum'?o.status==='unpaid':o.status==='done'&&(own||o.created>p.now-DAY)).sort((a,b)=>b.created-a.created);
+const so=p.orders.find(o=>o.id===sel);
+return <div className="p-5"><div className="flex items-center justify-between mb-3"><h2 className="text-xl font-bold">Daftar Pesanan</h2>
+<div className="bg-white border rounded-xl px-3 py-1.5 text-sm">Penjualan 24 jam: <b className="text-green-700">{rp(todayTotal)}</b></div></div>
+<div className="flex gap-2 mb-3">{[['proses','Diproses'],['belum','Belum Dibayar'],['done','Selesai']].map(([k,l])=><button key={k} onClick={()=>setTab(k)} className={'px-3 py-1.5 rounded-xl text-sm font-medium '+(tab===k?'bg-orange-600 text-white':'bg-white border')}>{l}</button>)}</div>
+{own&&tab==='done'&&<div className="text-xs text-stone-500 mb-2">Pemilik melihat seluruh riwayat; pelayan hanya 24 jam terakhir.</div>}
+<div className={'grid gap-3 '+(p.m?'':'grid-cols-3')}>{list.map(o=><button key={o.id} onClick={()=>setSel(o.id)} className="bg-white rounded-2xl border p-3 text-left hover:shadow-md transition">
+<div className="flex justify-between items-center"><b className="text-orange-700">{o.no?'#'+o.no:o.code}</b>{tab==='belum'&&<span className="text-xs"><Timer t={o.expires} now={p.now}/></span>}</div>
+<div className="font-bold mt-1">{rp(o.total)}</div>
+<div className="text-xs text-stone-400">{new Date(o.created).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</div></button>)}</div>
+{!list.length&&<div className="text-center text-stone-400 py-10">Belum ada pesanan</div>}
+{so&&<Detail o={so} tab={tab} p={p} onClose={()=>setSel(null)}/>}</div>}
+
+function Stok(p){
+const [edit,setEdit]=useState(false);const [tab,setTab]=useState('stok');const [sel,setSel]=useState(null);const [eb,setEb]=useState(false);
+const own=p.role==='owner';
+const cur=sel&&(p.bom[sel]||{});const sm=MENU.find(x=>x.id===sel);
+const setB=n=>p.setBom(b=>({...b,[sel]:n}));
+return <div className="p-5"><div className="flex flex-wrap items-center justify-between gap-2 mb-3"><h2 className="text-xl font-bold">Stok Barang {!own&&<span className="text-xs font-normal text-stone-500">(hanya lihat)</span>}</h2>
+{own&&<div className="flex gap-2">{[['stok','Stok Bahan'],['bom','Aturan BOM']].map(([k,l])=><button key={k} onClick={()=>setTab(k)} className={'px-3 py-1.5 rounded-xl text-sm font-medium '+(tab===k?'bg-stone-800 text-white':'bg-white border')}>{l}</button>)}</div>}</div>
+{tab==='stok'&&<>
+{own&&<div className="mb-2"><Btn c={edit?'bg-green-600 text-white':OR} onClick={()=>setEdit(!edit)}>{edit?'Selesai Opname':'Edit / Penyesuaian Stok'}</Btn></div>}
+{!p.open&&<div className="text-xs bg-red-50 text-red-700 rounded-lg p-2 mb-2">Toko tutup: stok tidak dipotong otomatis.</div>}
+<div className="bg-white rounded-2xl border divide-y">{p.stock.map(s=><div key={s.id} className="flex items-center justify-between px-4 py-2.5 text-sm"><span>{s.n}</span>{edit?<span><input type="number" value={s.q} onChange={e=>p.setStock(st=>st.map(x=>x.id===s.id?{...x,q:Math.max(0,+e.target.value||0)}:x))} className="w-24 border rounded-lg px-2 py-1 text-right"/> <span className="text-stone-500">{s.u}</span></span>:<span className={'font-semibold '+(s.q<10?'text-red-600':'')}>{s.q.toLocaleString('id-ID')} <span className="font-normal text-stone-500">{s.u}</span></span>}</div>)}</div></>}
+{tab==='bom'&&own&&<><div className="text-sm text-stone-500 mb-2">Klik menu untuk melihat resep pemotongan stok.</div>
+<div className={'grid gap-3 '+(p.m?'grid-cols-2':'grid-cols-3')}>{MENU.map(x=><button key={x.id} onClick={()=>{setSel(x.id);setEb(false)}} className="bg-white rounded-2xl border overflow-hidden text-left hover:shadow-md transition"><div className={'h-20 flex items-center justify-center text-4xl bg-gradient-to-br '+x.c}>{x.e}</div><div className="p-3 font-semibold text-sm">{x.n}</div></button>)}</div></>}
+{sel&&tab==='bom'&&<div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={()=>setSel(null)}><div className="bg-white rounded-2xl w-full max-w-sm p-4 max-h-[85vh] overflow-y-auto" onClick={e=>e.stopPropagation()}>
+<h3 className="font-bold mb-1">{sm.e} {sm.n}</h3><div className="text-xs text-stone-500 mb-2">Bahan per 1 porsi</div>
+<div className="divide-y text-sm">{Object.entries(cur).map(([k,v])=>{const s=p.stock.find(z=>z.id===k);return <div key={k} className="flex items-center justify-between py-2"><span>{s.n}</span>{eb?<span className="flex items-center gap-1"><input type="number" value={v} onChange={e=>setB({...cur,[k]:Math.max(0,+e.target.value||0)})} className="w-20 border rounded-lg px-2 py-1 text-right"/><span className="text-stone-500">{s.u}</span><button onClick={()=>{const n={...cur};delete n[k];setB(n)}} className="text-red-500 ml-1">🗑</button></span>:<b>{v} <span className="font-normal text-stone-500">{s.u}</span></b>}</div>})}{!Object.keys(cur).length&&<div className="py-2 text-stone-400">Belum ada bahan</div>}</div>
+{eb&&<select value="" onChange={e=>e.target.value&&setB({...cur,[e.target.value]:1})} className="w-full border rounded-lg p-2 mt-2 text-sm"><option value="">+ Tambah bahan…</option>{p.stock.filter(s=>!(s.id in cur)).map(s=><option key={s.id} value={s.id}>{s.n}</option>)}</select>}
+<div className="flex gap-2 mt-3"><Btn c={(eb?'bg-green-600 text-white':OR)+' flex-1'} onClick={()=>setEb(!eb)}>{eb?'Simpan BOM':'Edit BOM'}</Btn><Btn c="bg-stone-100" onClick={()=>setSel(null)}>Tutup</Btn></div></div></div>}
+</div>}
+
+function PesananOld(p){
+const [tab,setTab]=useState('proses');const [rangeAll,setAll]=useState(false);
+const own=p.role==='owner';
+const day=p.orders.filter(o=>paid(o)&&o.created>p.now-DAY);function paid(o){return o.status!=='unpaid'}
+const todayTotal=day.reduce((s,o)=>s+o.total,0);
+const list=p.orders.filter(o=>tab==='proses'?o.status==='process':tab==='belum'?o.status==='unpaid':o.status==='done'&&(own||o.created>p.now-DAY)).sort((a,b)=>b.created-a.created);
+return <div className="p-5"><div className="flex items-center justify-between mb-3"><h2 className="text-xl font-bold">Daftar Pesanan</h2>
+<div className="bg-white border rounded-xl px-3 py-1.5 text-sm">Penjualan 24 jam: <b className="text-green-700">{rp(todayTotal)}</b></div></div>
+<div className="flex gap-2 mb-3">{[['proses','Diproses'],['belum','Belum Dibayar'],['done','Selesai']].map(([k,l])=><button key={k} onClick={()=>setTab(k)} className={'px-3 py-1.5 rounded-xl text-sm font-medium '+(tab===k?'bg-orange-600 text-white':'bg-white border')}>{l}</button>)}</div>
+{own&&tab==='done'&&<div className="text-xs text-stone-500 mb-2">Pemilik melihat seluruh riwayat; pelayan hanya 24 jam terakhir.</div>}
+<div className={'grid gap-3 '+(p.m?'':'grid-cols-2')}>{list.map(o=><div key={o.id} className="bg-white rounded-2xl border p-3 text-sm">
+<div className="flex justify-between"><b>{o.no?'#'+o.no:o.code}</b><span className="text-stone-500">{o.method==='qris'?'QRIS':'Tunai'}</span></div>
+<div className="text-stone-600 my-1">{o.items.map(i=>i.q+'× '+MENU.find(m=>m.id===i.id).n).join(', ')}</div>
+<div className="text-xs text-stone-400">{new Date(o.created).toLocaleString('id-ID')}</div>
+<div className="flex items-center justify-between mt-2"><b className="text-orange-700">{rp(o.total)}</b>
+{tab==='proses'&&<Btn c="bg-green-600 text-white !py-1" onClick={()=>p.finish(o.id)}>Selesai</Btn>}
+{tab==='belum'&&<div className="flex items-center gap-2"><Timer t={o.expires} now={p.now}/><Btn c={OR+' !py-1'} disabled={o.expires<p.now} onClick={()=>p.confirm(o.id)}>Konfirmasi Pembayaran</Btn></div>}
+</div></div>)}</div>
+{!list.length&&<div className="text-center text-stone-400 py-10">Belum ada pesanan</div>}</div>}
+
+function StokOld(p){
+const [edit,setEdit]=useState(false);const [bom,setBom]=useState(false);
+const own=p.role==='owner';
+return <div className="p-5"><div className="flex items-center justify-between mb-3"><h2 className="text-xl font-bold">Stok Barang {!own&&<span className="text-xs font-normal text-stone-500">(hanya lihat)</span>}</h2>
+{own&&<div className="flex gap-2"><Btn c="bg-white border" onClick={()=>setBom(!bom)}>Aturan BOM</Btn><Btn c={edit?'bg-green-600 text-white':OR} onClick={()=>setEdit(!edit)}>{edit?'Selesai Opname':'Edit / Penyesuaian Stok'}</Btn></div>}</div>
+{!p.open&&<div className="text-xs bg-red-50 text-red-700 rounded-lg p-2 mb-2">Toko tutup: stok tidak dipotong otomatis.</div>}
+<div className="bg-white rounded-2xl border divide-y">{p.stock.map(s=><div key={s.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
+<span>{s.n}</span>{edit?<span><input type="number" value={s.q} onChange={e=>p.setStock(st=>st.map(x=>x.id===s.id?{...x,q:Math.max(0,+e.target.value||0)}:x))} className="w-24 border rounded-lg px-2 py-1 text-right"/> <span className="text-stone-500">{s.u}</span></span>:
+<span className={'font-semibold '+(s.q<10?'text-red-600':'')}>{s.q.toLocaleString('id-ID')} <span className="font-normal text-stone-500">{s.u}</span></span>}</div>)}</div>
+{bom&&<div className="mt-4 bg-white rounded-2xl border p-4 text-sm"><h3 className="font-bold mb-2">Resep per 1 porsi</h3>{MENU.map(x=><div key={x.id} className="mb-1"><b>{x.e} {x.n}:</b> {Object.entries(BOM[x.id]).map(([k,v])=>v+' '+p.stock.find(s=>s.id===k).n).join(' + ')}</div>)}</div>}
+</div>}
+
+function Laporan(p){
+const [f,setF]=useState('hari');const [from,setFrom]=useState('');const [to,setTo]=useState('');
+const [view,setView]=useState('ringkas');
+const [sel,setSel]=useState('');const [other,setOther]=useState('');const [qty,setQty]=useState('');const [amt,setAmt]=useState('');
+const t0=mid();
+const [a,b]=f==='hari'?[t0,Infinity]:f==='minggu'?[t0-6*DAY,Infinity]:f==='bulan'?[t0-29*DAY,Infinity]:f==='tahun'?[t0-364*DAY,Infinity]:[from?new Date(from).getTime():0,to?new Date(to).getTime()+DAY:Infinity];
+const ins=p.orders.filter(o=>o.status!=='unpaid'&&o.created>=a&&o.created<b).sort((x,y)=>y.created-x.created);
+const outs=p.exps.filter(e=>e.t>=a&&e.t<b).sort((x,y)=>y.t-x.t);
+const I=ins.reduce((s,o)=>s+o.total,0),O=outs.reduce((s,e)=>s+e.amt,0);
+const byDay={};const k=t=>new Date(t).toLocaleDateString('id-ID',{day:'2-digit',month:'short'});
+[...ins].reverse().forEach(o=>{(byDay[k(o.created)]=byDay[k(o.created)]||{i:0,o:0}).i+=o.total});
+[...outs].reverse().forEach(e=>{(byDay[k(e.t)]=byDay[k(e.t)]||{i:0,o:0}).o+=e.amt});
+const days=Object.entries(byDay).slice(-10);const mx=Math.max(1,...days.map(([,v])=>Math.max(v.i,v.o)));
+const save=()=>{const name=sel==='x'?other:p.stock.find(s=>s.id===sel)?.n;if(!name||!+amt)return;
+p.setExps(e=>[...e,{id:'e'+Date.now(),name,amt:+amt,t:Date.now()}]);
+if(sel&&sel!=='x'&&+qty)p.setStock(st=>st.map(s=>s.id===sel?{...s,q:s.q+ +qty}:s));
+setSel('');setOther('');setQty('');setAmt('')};
+const card=(l,v,c)=><div className="bg-white rounded-2xl border p-4 flex-1"><div className="text-xs text-stone-500">{l}</div><div className={'text-xl font-bold '+c}>{rp(v)}</div></div>;
+return <div className="p-5"><h2 className="text-xl font-bold mb-3">Laporan Keuangan</h2>
+<div className="flex flex-wrap gap-2 mb-3">{[['hari','Hari Ini'],['minggu','Minggu Ini'],['bulan','Bulan Ini'],['tahun','Tahun Ini'],['tgl','Pilih Tanggal']].map(([x,l])=><button key={x} onClick={()=>setF(x)} className={'px-3 py-1.5 rounded-xl text-sm '+(f===x?'bg-orange-600 text-white':'bg-white border')}>{l}</button>)}
+{f==='tgl'&&<><input type="date" value={from} onChange={e=>setFrom(e.target.value)} className="border rounded-lg px-2 text-sm"/><input type="date" value={to} onChange={e=>setTo(e.target.value)} className="border rounded-lg px-2 text-sm"/></>}</div>
+<div className={'flex gap-3 mb-4 '+(p.m?'flex-col':'')}>{card('Total Pemasukan',I,'text-green-700')}{card('Total Pengeluaran',O,'text-red-600')}{card('Laba Bersih',I-O,I-O>=0?'text-orange-700':'text-red-600')}</div>
+<div className="flex gap-2 mb-3">{[['ringkas','Rekapan & Grafik'],['rincian','Rincian Pendapatan'],['input','Input Pengeluaran']].map(([x,l])=><button key={x} onClick={()=>setView(x)} className={'px-3 py-1.5 rounded-xl text-sm '+(view===x?'bg-stone-800 text-white':'bg-white border')}>{l}</button>)}</div>
+{view==='ringkas'&&<div className="space-y-4"><div className="bg-white rounded-2xl border p-4"><div className="text-sm font-semibold mb-2">Pemasukan <span className="inline-block w-2 h-2 bg-green-500 rounded-full"/> vs Pengeluaran <span className="inline-block w-2 h-2 bg-red-400 rounded-full"/></div>
+<div className="flex items-end gap-2 h-40">{days.map(([d,v])=><div key={d} className="flex-1 flex flex-col items-center"><div className="flex items-end gap-0.5 h-32 w-full justify-center"><div className="w-3 bg-green-500 rounded-t" style={{height:v.i/mx*100+'%'}}/><div className="w-3 bg-red-400 rounded-t" style={{height:v.o/mx*100+'%'}}/></div><div className="text-[10px] text-stone-500 mt-1">{d}</div></div>)}</div></div>
+<div className="bg-white rounded-2xl border p-4 text-sm"><b>Riwayat Pengeluaran</b>{outs.map(e=><div key={e.id} className="flex items-center gap-2 py-1.5 border-b border-stone-100"><span className="flex-1">{e.name}<span className="text-xs text-stone-400"> {k(e.t)}</span></span>
+<input type="number" value={e.amt} onChange={ev=>p.setExps(x=>x.map(y=>y.id===e.id?{...y,amt:+ev.target.value||0}:y))} className="w-28 border rounded-lg px-2 py-1 text-right"/>
+<button onClick={()=>p.setExps(x=>x.filter(y=>y.id!==e.id))} className="text-red-500">🗑</button></div>)}{!outs.length&&<div className="text-stone-400 py-2">Belum ada pengeluaran</div>}</div></div>}
+{view==='rincian'&&<div className="bg-white rounded-2xl border overflow-x-auto"><table className="w-full text-sm"><thead className="bg-stone-100 text-left"><tr>{['No','Tanggal','Menu','Total'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{ins.map(o=><tr key={o.id} className="border-t"><td className="p-2">#{o.no}</td><td className="p-2 whitespace-nowrap">{new Date(o.created).toLocaleDateString('id-ID')}</td><td className="p-2">{o.items.map(i=>{const x=MENU.find(m=>m.id===i.id);return <div key={i.id}>{i.q}× {x.n} <span className="text-stone-400">@{rp(x.p)}</span></div>})}</td><td className="p-2 font-semibold">{rp(o.total)}</td></tr>)}</tbody></table></div>}
+{view==='input'&&<div className="bg-white rounded-2xl border p-4 space-y-2 max-w-md text-sm">
+<select value={sel} onChange={e=>setSel(e.target.value)} className="w-full border rounded-lg p-2"><option value="">Pilih barang…</option>{p.stock.map(s=><option key={s.id} value={s.id}>{s.n}</option>)}<option value="x">Lainnya (Non-Stok, misal: Listrik, Gas, Kebersihan)</option></select>
+{sel==='x'&&<input placeholder="Nama pengeluaran" value={other} onChange={e=>setOther(e.target.value)} className="w-full border rounded-lg p-2"/>}
+{sel&&sel!=='x'&&<input type="number" placeholder={'Jumlah dibeli ('+p.stock.find(s=>s.id===sel).u+')'} value={qty} onChange={e=>setQty(e.target.value)} className="w-full border rounded-lg p-2"/>}
+<input type="number" placeholder="Total harga (Rp)" value={amt} onChange={e=>setAmt(e.target.value)} className="w-full border rounded-lg p-2"/>
+<Btn c={OR+' w-full'} onClick={save}>Simpan Pengeluaran</Btn>
+<div className="text-xs text-stone-500">Barang dari daftar stok akan menambah stok gudang otomatis.</div></div>}
+</div>}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
